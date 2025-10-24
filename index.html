@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Controle Financeiro - Visão Geral</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css?v=2" />
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <!-- Socket.IO client (servido pelo servidor quando rodando) -->
+  <script src="/socket.io/socket.io.js"></script>
+  <!-- Html5 QR Code (scanner client-side) -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.7/minified/html5-qrcode.min.js"></script>
+</head>
+
+<body>
+  <header class="header">
+    <div class="header-inner container-max">
+      <div class="left-header">
+        <button id="btn-toggle-sidebar" class="btn-menu" aria-label="Abrir menu">☰</button>
+        <div class="logo">Controle Financeiro</div>
+      </div>
+
+      <nav class="top-tabs">
+        <a href="#" id="link-visao" class="nav-link active">Visão Geral</a>
+        <a href="#" id="link-adicionar" class="nav-link">Adicionar</a>
+      </nav>
+
+      <div class="user-bubble">U</div>
+    </div>
+  </header>
+
+  <main class="layout-grid">
+    <!-- Sidebar -->
+    <aside class="sidebar" id="sidebar">
+      <div class="side-top">
+        <div class="side-logo">Resumo</div>
+        <div id="side-balance" class="side-balance">R$ 0,00</div>
+        <div id="sync-indicator" class="sync-indicator" role="status" aria-live="polite" title="Estado de sincronização">Offline</div>
+        <div style="margin-top:8px">
+          <label for="api-key-input" style="font-size:0.85rem;color:#666">API Key</label>
+          <input id="api-key-input" type="text" placeholder="Chave API" style="width:100%;padding:8px;border-radius:6px;border:1px solid #e6e9ef;margin-top:6px" />
+          <button id="save-api-key" class="btn-primario" style="margin-top:8px">Salvar chave</button>
+        </div>
+      </div>
+
+      <div class="projecoes card">
+        <h4>Projeções & Médias</h4>
+        <div class="metrics-row">
+          <div id="media-simples" class="metric">Média 12m: R$ 0,00</div>
+          <div id="media-movel" class="metric">Média móvel 6m: R$ 0,00</div>
+        </div>
+        <div class="projecao-controls" style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <label style="font-size:0.9rem"><input type="checkbox" id="outlier-enable" style="margin-right:6px" /> Remover outliers</label>
+          <label style="font-size:0.9rem">Método:
+            <select id="outlier-method" style="margin-left:6px;padding:6px;border-radius:6px;border:1px solid #e6e9ef">
+              <option value="iqr">IQR (padrão)</option>
+              <option value="trim">Trimmed mean (10%)</option>
+            </select>
+          </label>
+          <label style="font-size:0.9rem">Algoritmo:
+            <select id="projecao-algo" style="margin-left:6px;padding:6px;border-radius:6px;border:1px solid #e6e9ef">
+              <option value="linear">Linear (padrao)</option>
+              <option value="holt">Holt-Winters</option>
+            </select>
+          </label>
+        </div>
+        <div id="projecao-3m" class="projecao-clickable" role="button" tabindex="0" aria-pressed="false" style="margin-top:8px">Projeção 3 meses: —</div>
+        <div id="proj-details" class="proj-details" style="display:none;margin-top:8px"></div>
+        <div style="margin-top:8px;display:flex;gap:8px;align-items:center">
+          <button id="export-projecoes" class="btn-primario">Exportar Projeções (CSV)</button>
+          <button id="compare-methods" class="btn-primario secondary">Compare métodos</button>
+        </div>
+      </div>
+
+      <div class="scanner card">
+        <h4>Leitura de Nota (QR)</h4>
+        <div id="reader" style="width:100%;"></div>
+        <div class="scanner-controls">
+          <button id="start-scan" class="btn-primario">Iniciar</button>
+          <button id="stop-scan" class="btn-primario secondary">Parar</button>
+        </div>
+        <div id="qr-output">Resultado: <span id="qr-text">—</span></div>
+        <button id="send-qr" class="btn-primario" style="margin-top:8px">Enviar para API</button>
+      </div>
+
+      <div style="margin-top:12px">
+        <button id="btn-zerar" class="btn-danger">Zerar Dados</button>
+      </div>
+    </aside>
+
+    <!-- Main content: Visão Geral -->
+    <section class="main-content" id="visao">
+      <div id="demo-banner" class="demo-banner" style="display:none">
+        Modo demonstração (dados não salvos). <button id="save-demo" class="btn-primario">Salvar dados</button>
+      </div>
+      <div class="summary-row">
+        <div class="summary-cards">
+          <div class="card small-card">
+            Saldo Total<br><strong id="saldo-total">R$ 0,00</strong>
+          </div>
+          <div class="card small-card">
+            Receita Mensal<br><strong id="receita-mensal">R$ 0,00</strong>
+          </div>
+          <div class="card small-card">
+            Despesas Mensais<br><strong id="despesas-mensais">R$ 0,00</strong>
+          </div>
+        </div>
+      </div>
+
+      <div class="cards-row">
+        <div class="card grafico-card main-chart">
+          <h3>Tendência (Últimos 12 meses)</h3>
+          <div class="filter-bar" style="display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
+            <label class="small">De <input type="date" id="filter-from" style="margin-left:6px;padding:6px;border-radius:6px;border:1px solid #e6e9ef" /></label>
+            <label class="small">Até <input type="date" id="filter-to" style="margin-left:6px;padding:6px;border-radius:6px;border:1px solid #e6e9ef" /></label>
+            <label class="small">Tipo
+              <select id="filter-tipo" style="margin-left:6px;padding:6px;border-radius:6px;border:1px solid #e6e9ef">
+                <option value="all">Todos</option>
+                <option value="receita">Receita</option>
+                <option value="despesa">Despesa</option>
+              </select>
+            </label>
+            <label class="small">Categoria
+              <select id="filter-categoria" style="margin-left:6px;padding:6px;border-radius:6px;border:1px solid #e6e9ef">
+                <option value="">Todas</option>
+              </select>
+            </label>
+            <button id="apply-filters" class="btn-primario">Aplicar</button>
+            <button id="clear-filters" class="btn-primario secondary">Limpar</button>
+          </div>
+          <div class="grafico-wrapper grafico-line"><canvas id="graficoLinha"></canvas></div>
+          <div class="lista-mov">
+            <h4>Movimentações</h4>
+            <ul id="transacoes-list"></ul>
+          </div>
+        </div>
+
+        <div class="side-column-right">
+          <div class="card grafico-card">
+            <h3>Gastos por Categoria</h3>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+              <div style="flex:1"></div>
+              <button id="export-csv" class="btn-primario" style="flex:0 0 auto">Export CSV</button>
+            </div>
+            <div class="grafico-wrapper" style="height:260px"><canvas id="graficoPizza" aria-label="Gráfico de receitas e despesas" role="img"></canvas></div>
+            <div id="legenda-pizza" class="legend-list" aria-label="Legenda do gráfico"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Add section -->
+    <section id="adicionar" class="main-content" style="display:none;">
+      <div class="quick-add card">
+        <h3>Adicionar Transação</h3>
+        <form id="transacao-form" class="form-grid-compact">
+          <input type="date" id="data" required />
+          <select id="tipo" required>
+            <option value="">Tipo</option>
+            <option value="receita">Receita</option>
+            <option value="despesa">Despesa</option>
+          </select>
+          <input type="text" id="categoria" placeholder="Categoria" required />
+          <input type="number" id="valor" placeholder="Valor (R$)" step="0.01" required />
+          <button type="submit" class="btn-primario">Adicionar</button>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>Desenvolvido por Guilherme Reis • Projeto de Controle Financeiro</p>
+  </footer>
+
+  <script src="script.js"></script>
+  <div id="toast-container" aria-live="polite" aria-atomic="true"></div>
+  <!-- modal for compare methods -->
+  <div id="compare-modal" class="modal" role="dialog" aria-modal="true" aria-hidden="true" style="display:none">
+    <div class="modal-backdrop"></div>
+    <div class="modal-panel" role="document">
+      <div class="modal-header"><h3>Comparar Métodos</h3><button id="close-compare" class="btn-primario secondary">Fechar</button></div>
+      <div class="modal-body" id="compare-body">Carregando...</div>
+    </div>
+  </div>
+</body>
+</html>
